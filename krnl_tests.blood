@@ -1,0 +1,125 @@
+namespace krnl_blood.tests
+
+test "lifecycle happy path and rollback" {
+    let lc = krnl_blood.lifecycle.Lifecycle.new()
+    assert lc.state == krnl_blood.lifecycle.LifecycleState.Uninitialized
+    lc.transition(.Initializing)?
+    lc.transition(.Ready)?
+    lc.transition(.Starting)?
+    lc.transition(.Running)?
+    lc.transition(.Stopping)?
+    lc.transition(.Stopped)?
+    lc.transition(.Starting)?
+    lc.transition(.Ready)?
+    assert lc.state == krnl_blood.lifecycle.LifecycleState.Ready
+
+    let bad = try {
+        lc.transition(.Stopped)?
+        false
+    } catch {
+        krnl_blood.lifecycle.LifecycleError { .. } => true
+    }
+    assert bad
+}
+
+test "registry capability discovery and topological startup" {
+    let reg = krnl_blood.registry.ServiceRegistry.new()
+    reg.register(krnl_blood.registry.ServiceDef {
+        id: "db"
+        version: "1.0.0"
+        capabilities: ["storage"]
+        dependencies: []
+    })?
+    reg.register(krnl_blood.registry.ServiceDef {
+        id: "auth"
+        version: "1.0.0"
+        capabilities: ["identity", "tokens"]
+        dependencies: ["db"]
+    })?
+    reg.register(krnl_blood.registry.ServiceDef {
+        id: "api"
+        version: "1.0.0"
+        capabilities: ["http"]
+        dependencies: ["auth", "db"]
+    })?
+
+    let caps = reg.find_by_capability("tokens")
+    assert caps.len() == 1u64
+    assert caps[0u64] == "auth"
+
+    let order = reg.resolve_startup_order()?
+    assert order.len() == 3u64
+    assert order[0u64] == "db"
+    assert order[1u64] == "auth"
+    assert order[2u64] == "api"
+}
+
+test "registry detects dependency cycle" {
+    let reg = krnl_blood.registry.ServiceRegistry.new()
+    reg.register(krnl_blood.registry.ServiceDef {
+        id: "a"
+        version: "1.0.0"
+        capabilities: []
+        dependencies: ["b"]
+    })?
+    reg.register(krnl_blood.registry.ServiceDef {
+        id: "b"
+        version: "1.0.0"
+        capabilities: []
+        dependencies: ["a"]
+    })?
+    let cyc = try {
+        let _ = reg.resolve_startup_order()?
+        false
+    } catch {
+        krnl_blood.registry.RegistryError.CycleDetected => true
+        _ => false
+    }
+    assert cyc
+}
+
+test "bounded queue and execution context" {
+    let q = krnl_blood.queue.BoundedQueue.new(2u64)?
+    q.enqueue("job-1")?
+    q.enqueue("job-2")?
+    let full = try {
+        q.enqueue("job-3")?
+        false
+    } catch {
+        krnl_blood.queue.QueueError.Full => true
+        _ => false
+    }
+    assert full
+    assert q.dequeue()? == "job-1"
+    assert q.dequeue()? == "job-2"
+
+    let ctx = krnl_blood.queue.ExecutionContext.new(5000u64, 2u64)
+    assert ctx.can_retry()
+    assert ctx.next_attempt() == 1u64
+    assert ctx.can_retry()
+    ctx.cancel()
+    assert !ctx.can_retry()
+}
+
+test "manifest validation" {
+    krnl_blood.validation.validate_manifest(krnl_blood.validation.KrnlManifest {
+        name: "clock"
+        version: "0.1.0"
+        capabilities: ["timing", "sync"]
+        dependencies: ["gut"]
+    })?
+
+    let self_dep = try {
+        krnl_blood.validation.validate_manifest(krnl_blood.validation.KrnlManifest {
+            name: "clock"
+            version: "0.1.0"
+            capabilities: []
+            dependencies: ["clock"]
+        })?
+        false
+    } catch {
+        krnl_blood.validation.ManifestError.SelfDependency => true
+        _ => false
+    }
+    assert self_dep
+}
