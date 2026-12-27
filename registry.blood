@@ -1,0 +1,97 @@
+namespace krnl_blood.registry
+
+@derive(Copy, Eq, Show)
+pub enum RegistryError {
+    EmptyId
+    DuplicateService
+    MissingDependency
+    CycleDetected
+}
+
+@derive(Eq, Show)
+pub struct ServiceDef {
+    pub id: str
+    pub version: str
+    pub capabilities: Vec<str>
+    pub dependencies: Vec<str>
+}
+
+pub struct ServiceRegistry {
+    pub services: Vec<ServiceDef>
+}
+
+pub fn ServiceRegistry.new() -> ServiceRegistry {
+    let empty: Vec<ServiceDef> = []
+    ServiceRegistry { services: move empty }
+}
+
+pub fn ServiceRegistry.contains(reg: ServiceRegistry, id: str) -> bool {
+    for svc in reg.services {
+        if svc.id == id {
+            return true
+        }
+    }
+    false
+}
+
+pub fn ServiceRegistry.register(mut reg: ServiceRegistry, move def: ServiceDef) -> () fails { RegistryError } {
+    if def.id.is_empty() {
+        fail .EmptyId
+    }
+    if reg.contains(def.id) {
+        fail .DuplicateService
+    }
+    reg.services.push(move def)
+    ()
+}
+
+pub fn ServiceRegistry.find_by_capability(reg: ServiceRegistry, capability: str) -> Vec<str> {
+    let matches: Vec<str> = []
+    for svc in reg.services {
+        for cap in svc.capabilities {
+            if cap == capability {
+                matches.push(svc.id.clone())
+                break
+            }
+        }
+    }
+    matches
+}
+
+pub fn ServiceRegistry.resolve_startup_order(reg: ServiceRegistry) -> Vec<str> fails { RegistryError } {
+    // Verify all dependencies exist
+    for svc in reg.services {
+        for dep in svc.dependencies {
+            if !reg.contains(dep) {
+                fail .MissingDependency
+            }
+        }
+    }
+    let resolved: Vec<str> = []
+    let done: Set<str> = Set.new()
+    let total = reg.services.len()
+    while resolved.len() < total {
+        let progressed = false
+        for svc in reg.services {
+            if done.contains(svc.id) {
+                continue
+            }
+            let ready = true
+            for dep in svc.dependencies {
+                if !done.contains(dep) {
+                    ready = false
+                    break
+                }
+            }
+            if ready {
+                let _ = done.insert(svc.id.clone())
+                resolved.push(svc.id.clone())
+                progressed = true
+            }
+        }
+        if !progressed {
+            fail .CycleDetected
+        }
+    }
+    resolved
+}
