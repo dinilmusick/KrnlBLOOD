@@ -1,0 +1,77 @@
+namespace krnl_blood.queue
+
+@derive(Copy, Eq, Show)
+pub enum QueueError {
+    ZeroCapacity
+    Full
+    Empty
+}
+
+@derive(Copy, Eq, Show)
+pub struct ExecutionContext {
+    pub timeout_ms: u64
+    pub max_retries: u64
+    pub attempt: u64
+    pub cancelled: bool
+}
+
+pub fn ExecutionContext.new(timeout_ms: u64, max_retries: u64) -> ExecutionContext {
+    ExecutionContext {
+        timeout_ms: timeout_ms
+        max_retries: max_retries
+        attempt: 0u64
+        cancelled: false
+    }
+}
+
+pub fn ExecutionContext.cancel(mut ctx: ExecutionContext) -> () {
+    ctx.cancelled = true
+    ()
+}
+
+pub fn ExecutionContext.can_retry(ctx: ExecutionContext) -> bool {
+    !ctx.cancelled && ctx.attempt < ctx.max_retries
+}
+
+pub fn ExecutionContext.next_attempt(mut ctx: ExecutionContext) -> u64 {
+    ctx.attempt += 1u64
+    ctx.attempt
+}
+
+pub struct BoundedQueue {
+    pub capacity: u64
+    pub items: Vec<str>
+}
+
+pub fn BoundedQueue.new(capacity: u64) -> BoundedQueue fails { QueueError } {
+    if capacity == 0u64 {
+        fail .ZeroCapacity
+    }
+    let empty: Vec<str> = []
+    BoundedQueue { capacity: capacity, items: move empty }
+}
+
+pub fn BoundedQueue.len(q: BoundedQueue) -> u64 {
+    q.items.len()
+}
+
+pub fn BoundedQueue.enqueue(mut q: BoundedQueue, move item: str) -> () fails { QueueError } {
+    if q.items.len() >= q.capacity {
+        fail .Full
+    }
+    q.items.push(move item)
+    ()
+}
+
+pub fn BoundedQueue.dequeue(mut q: BoundedQueue) -> str fails { QueueError } {
+    if q.items.is_empty() {
+        fail .Empty
+    }
+    let head = q.items[0u64].clone()
+    let rest: Vec<str> = []
+    for i in 1u64..q.items.len() {
+        rest.push(q.items[i].clone())
+    }
+    q.items = move rest
+    head
+}
