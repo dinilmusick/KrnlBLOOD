@@ -1,0 +1,51 @@
+namespace krnl_blood.lifecycle
+
+@derive(Copy, Eq, Show)
+pub enum LifecycleState {
+    Uninitialized
+    Initializing
+    Ready
+    Starting
+    Running
+    Stopping
+    Stopped
+}
+
+@derive(Copy, Eq, Show)
+pub struct LifecycleError {
+    pub from: LifecycleState
+    pub to: LifecycleState
+}
+
+@derive(Copy, Eq, Show)
+pub struct Lifecycle {
+    pub state: LifecycleState
+}
+
+pub fn Lifecycle.new() -> Lifecycle {
+    Lifecycle { state: .Uninitialized }
+}
+
+pub fn Lifecycle.can_transition(lc: Lifecycle, next: LifecycleState) -> bool {
+    match (lc.state, next) {
+        (.Uninitialized, .Initializing) => true
+        (.Initializing, .Ready) => true
+        (.Initializing, .Uninitialized) => true
+        (.Ready, .Starting) => true
+        (.Starting, .Running) => true
+        (.Starting, .Ready) => true
+        (.Running, .Stopping) => true
+        (.Stopping, .Stopped) => true
+        (.Stopping, .Running) => true
+        (.Stopped, .Starting) => true
+        _ => false
+    }
+}
+
+pub fn Lifecycle.transition(mut lc: Lifecycle, next: LifecycleState) -> () fails { LifecycleError } {
+    if !lc.can_transition(next) {
+        fail LifecycleError { from: lc.state, to: next }
+    }
+    lc.state = next
+    ()
+}
