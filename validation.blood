@@ -1,0 +1,39 @@
+namespace krnl_blood.validation
+
+@derive(Copy, Eq, Show)
+pub enum ManifestError {
+    EmptyName
+    EmptyVersion
+    DuplicateCapability
+    SelfDependency
+}
+
+@derive(Eq, Show)
+pub struct KrnlManifest {
+    pub name: str
+    pub version: str
+    pub capabilities: Vec<str>
+    pub dependencies: Vec<str>
+}
+
+pub fn validate_manifest(m: KrnlManifest) -> () fails { ManifestError } {
+    if m.name.trim().is_empty() {
+        fail .EmptyName
+    }
+    if m.version.trim().is_empty() {
+        fail .EmptyVersion
+    }
+    let seen: Set<str> = Set.new()
+    for cap in m.capabilities {
+        if seen.contains(cap) {
+            fail .DuplicateCapability
+        }
+        let _ = seen.insert(cap.clone())
+    }
+    for dep in m.dependencies {
+        if dep == m.name {
+            fail .SelfDependency
+        }
+    }
+    ()
+}
