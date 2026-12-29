@@ -1,0 +1,88 @@
+namespace krnl_blood.connectivity
+
+// ProtocolResolver, ProtocolAdapter descriptors, and MemoryTransport
+// Parity with KrnlTS src/connectivity/*, src/protocols/*, src/transports/*.
+// For network I/O transports in production Blood apps, pair with anomalyco/blood pkg/http, pkg/quic, pkg/jsonrpc.
+
+@derive(Copy, Eq, Show)
+pub enum TransportError {
+    UnsupportedProtocol
+    QueueEmpty
+    InvalidEndpoint
+}
+
+@derive(Copy, Eq, Show)
+pub enum ProtocolKind {
+    Http
+    WebSocket
+    Udp
+    P2p
+    Memory
+}
+
+@derive(Show)
+pub struct TransportEnvelope {
+    pub message_id: str
+    pub protocol: ProtocolKind
+    pub target: str
+    pub payload: str
+}
+
+pub fn resolve_protocol(endpoint: str) -> ProtocolKind fails { TransportError } {
+    let e = endpoint.trim()
+    if e.starts_with("http://") || e.starts_with("https://") {
+        return .Http
+    }
+    if e.starts_with("ws://") || e.starts_with("wss://") {
+        return .WebSocket
+    }
+    if e.starts_with("udp://") {
+        return .Udp
+    }
+    if e.starts_with("p2p://") {
+        return .P2p
+    }
+    if e.starts_with("mem://") {
+        return .Memory
+    }
+    fail .UnsupportedProtocol
+}
+
+pub struct MemoryTransport {
+    pub inbox: Vec<TransportEnvelope>
+}
+
+pub fn MemoryTransport.new() -> MemoryTransport {
+    MemoryTransport { inbox: Vec.new() }
+}
+
+pub fn MemoryTransport.send(mut tr: MemoryTransport, move env: TransportEnvelope) -> () fails { TransportError } {
+    if env.target.trim().is_empty() {
+        fail .InvalidEndpoint
+    }
+    tr.inbox.push(move env)
+    ()
+}
+
+pub fn MemoryTransport.receive(mut tr: MemoryTransport) -> TransportEnvelope fails { TransportError } {
+    if tr.inbox.is_empty() {
+        fail .QueueEmpty
+    }
+    let first = TransportEnvelope {
+        message_id: tr.inbox[0u64].message_id.clone()
+        protocol: tr.inbox[0u64].protocol
+        target: tr.inbox[0u64].target.clone()
+        payload: tr.inbox[0u64].payload.clone()
+    }
+    let rest: Vec<TransportEnvelope> = Vec.new()
+    for i in 1..tr.inbox.len() {
+        rest.push(TransportEnvelope {
+            message_id: tr.inbox[i].message_id.clone()
+            protocol: tr.inbox[i].protocol
+            target: tr.inbox[i].target.clone()
+            payload: tr.inbox[i].payload.clone()
+        })
+    }
+    tr.inbox = move rest
+    move first
+}
