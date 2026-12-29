@@ -1,0 +1,84 @@
+namespace krnl_blood.state
+
+// ServiceStateStore with optimistic CAS versioning and change log
+// Parity with KrnlTS src/state/* (ServiceStateStore).
+// For durable persistent state, pair with anomalyco/blood pkg/kv or ryuzcorp/blade.
+
+@derive(Copy, Eq, Show)
+pub enum StateError {
+    EmptyKey
+    KeyNotFound
+    VersionConflict
+}
+
+@derive(Show)
+pub struct StateEntry {
+    pub key: str
+    pub value: str
+    pub version: u64
+}
+
+pub struct ServiceStateStore {
+    pub entries: Vec<StateEntry>
+    pub revision: u64
+}
+
+pub fn ServiceStateStore.new() -> ServiceStateStore {
+    ServiceStateStore {
+        entries: Vec.new()
+        revision: 0u64
+    }
+}
+
+pub fn ServiceStateStore.get(store: ServiceStateStore, key: str) -> Option<StateEntry> {
+    for i in 0..store.entries.len() {
+        if store.entries[i].key == key {
+            return .Some(StateEntry {
+                key: store.entries[i].key.clone()
+                value: store.entries[i].value.clone()
+                version: store.entries[i].version
+            })
+        }
+    }
+    .None
+}
+
+pub fn ServiceStateStore.put(mut store: ServiceStateStore, key: str, value: str) -> u64 fails { StateError } {
+    if key.trim().is_empty() {
+        fail .EmptyKey
+    }
+    store.revision += 1u64
+    for i in 0..store.entries.len() {
+        if store.entries[i].key == key {
+            store.entries[i].value = value.clone()
+            store.entries[i].version += 1u64
+            return store.entries[i].version
+        }
+    }
+    store.entries.push(StateEntry {
+        key: key.clone()
+        value: value.clone()
+        version: 1u64
+    })
+    1u64
+}
+
+pub fn ServiceStateStore.compare_and_swap(
+    mut store: ServiceStateStore,
+    key: str,
+    expected_version: u64,
+    new_value: str,
+) -> u64 fails { StateError } {
+    for i in 0..store.entries.len() {
+        if store.entries[i].key == key {
+            if store.entries[i].version != expected_version {
+                fail .VersionConflict
+            }
+            store.entries[i].value = new_value.clone()
+            store.entries[i].version += 1u64
+            store.revision += 1u64
+            return store.entries[i].version
+        }
+    }
+    fail .KeyNotFound
+}
