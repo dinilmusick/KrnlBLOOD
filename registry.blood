@@ -76,12 +76,12 @@ pub fn ServiceRegistry.resolve_startup_order(reg: ServiceRegistry) -> Vec<str> f
             if done.contains(svc.id) {
                 continue
             }
-            let ready = true
-            for dep in svc.dependencies {
+            let ready = for dep in svc.dependencies {
                 if !done.contains(dep) {
-                    ready = false
-                    break
+                    break false
                 }
+            } else {
+                true
             }
             if ready {
                 let _ = done.insert(svc.id.clone())
