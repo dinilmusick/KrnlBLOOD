@@ -1,0 +1,108 @@
+namespace krnl_blood.discovery
+
+// ServiceDiscovery and KrnlPackageReconciler
+// Parity with KrnlTS src/discovery/* (ServiceDiscovery, KrnlPackageReconciler).
+
+@derive(Copy, Eq, Show)
+pub enum DiscoveryError {
+    EmptyServiceId
+    ServiceNotFound
+}
+
+@derive(Copy, Eq, Show)
+pub enum HealthStatus {
+    Healthy
+    Degraded
+    Unhealthy
+}
+
+@derive(Show)
+pub struct DiscoveredService {
+    pub service_id: str
+    pub version: str
+    pub endpoint: str
+    pub capabilities: Vec<str>
+    pub health: HealthStatus
+}
+
+@derive(Show)
+pub struct ReconcileReport {
+    pub missing: Vec<str>
+    pub drifted: Vec<str>
+    pub aligned: Vec<str>
+}
+
+pub struct ServiceDiscovery {
+    pub entries: Vec<DiscoveredService>
+}
+
+pub fn ServiceDiscovery.new() -> ServiceDiscovery {
+    ServiceDiscovery { entries: Vec.new() }
+}
+
+pub fn ServiceDiscovery.announce(mut sd: ServiceDiscovery, move entry: DiscoveredService) -> () fails { DiscoveryError } {
+    if entry.service_id.trim().is_empty() {
+        fail .EmptyServiceId
+    }
+    for i in 0..sd.entries.len() {
+        if sd.entries[i].service_id == entry.service_id {
+            sd.entries[i] = move entry
+            return ()
+        }
+    }
+    sd.entries.push(move entry)
+    ()
+}
+
+pub fn ServiceDiscovery.find_healthy_by_capability(sd: ServiceDiscovery, capability: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for i in 0..sd.entries.len() {
+        if sd.entries[i].health != .Healthy {
+            continue
+        }
+        for j in 0..sd.entries[i].capabilities.len() {
+            if sd.entries[i].capabilities[j] == capability {
+                out.push(sd.entries[i].service_id.clone())
+                break
+            }
+        }
+    }
+    move out
+}
+
+pub fn reconcile_packages(
+    expected_ids: [str],
+    expected_versions: [str],
+    sd: ServiceDiscovery,
+) -> ReconcileReport {
+    let missing: Vec<str> = Vec.new()
+    let drifted: Vec<str> = Vec.new()
+    let aligned: Vec<str> = Vec.new()
+    let n = if expected_ids.len() < expected_versions.len() { expected_ids.len() } else { expected_versions.len() }
+    for i in 0..n {
+        let id = expected_ids[i]
+        let ver = expected_versions[i]
+        let found: Option<u64> = for j in 0..sd.entries.len() {
+            if sd.entries[j].service_id == id {
+                break .Some(j)
+            }
+        } else {
+            .None
+        }
+        match found {
+            .None => missing.push(id.clone())
+            .Some(idx) => {
+                if sd.entries[idx].version == ver {
+                    aligned.push(id.clone())
+                } else {
+                    drifted.push(id.clone())
+                }
+            }
+        }
+    }
+    ReconcileReport {
+        missing: move missing
+        drifted: move drifted
+        aligned: move aligned
+    }
+}
