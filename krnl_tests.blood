@@ -73,7 +73,7 @@ test "registry detects dependency cycle" {
         false
     } catch {
         krnl_blood.registry.RegistryError.CycleDetected => true
-        _ => false
+        _ => ?
     }
     assert cyc
 }
@@ -87,7 +87,7 @@ test "bounded queue and execution context" {
         false
     } catch {
         krnl_blood.queue.QueueError.Full => true
-        _ => false
+        _ => ?
     }
     assert full
     assert q.dequeue()? == "job-1"
@@ -119,7 +119,7 @@ test "manifest validation" {
         false
     } catch {
         krnl_blood.validation.ManifestError.SelfDependency => true
-        _ => false
+        _ => ?
     }
     assert self_dep
 }
