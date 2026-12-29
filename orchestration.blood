@@ -1,0 +1,78 @@
+namespace krnl_blood.orchestration
+
+// ServiceRuntime, ServiceFacade/Proxy routing, and step OrchestrationPlan
+// Parity with KrnlTS src/orchestration/*, src/runtime/*, src/services/*, src/functionalities/*.
+
+@derive(Copy, Eq, Show)
+pub enum OrchestrationError {
+    EmptyPlan
+    DuplicateStep
+    ServiceUnavailable
+    StepFailed
+}
+
+@derive(Copy, Eq, Show)
+pub enum StepStatus {
+    Pending
+    Completed
+    Failed
+}
+
+@derive(Show)
+pub struct OrchestrationStep {
+    pub step_id: str
+    pub target_service: str
+    pub action: str
+    pub status: StepStatus
+}
+
+@derive(Show)
+pub struct ServiceFacadeBinding {
+    pub service_id: str
+    pub capabilities: Vec<str>
+    pub online: bool
+}
+
+pub struct ServiceRuntime {
+    pub bindings: Vec<ServiceFacadeBinding>
+    pub executed_log: Vec<str>
+}
+
+pub fn ServiceRuntime.new() -> ServiceRuntime {
+    ServiceRuntime {
+        bindings: Vec.new()
+        executed_log: Vec.new()
+    }
+}
+
+pub fn ServiceRuntime.bind_service(mut rt: ServiceRuntime, move binding: ServiceFacadeBinding) -> () {
+    rt.bindings.push(move binding)
+    ()
+}
+
+pub fn ServiceRuntime.is_online(rt: ServiceRuntime, service_id: str) -> bool {
+    for i in 0..rt.bindings.len() {
+        if rt.bindings[i].service_id == service_id {
+            return rt.bindings[i].online
+        }
+    }
+    false
+}
+
+pub fn ServiceRuntime.execute_plan(
+    mut rt: ServiceRuntime,
+    mut steps: Vec<OrchestrationStep>,
+) -> () fails { OrchestrationError } {
+    if steps.is_empty() {
+        fail .EmptyPlan
+    }
+    for i in 0..steps.len() {
+        if !rt.is_online(steps[i].target_service) {
+            steps[i].status = .Failed
+            fail .ServiceUnavailable
+        }
+        steps[i].status = .Completed
+        rt.executed_log.push("${steps[i].step_id}:${steps[i].target_service}.${steps[i].action}")
+    }
+    ()
+}
