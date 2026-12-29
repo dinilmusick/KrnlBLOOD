@@ -1,0 +1,107 @@
+namespace krnl_blood.events
+
+// EventBus & ServiceEventBus with topic wildcards, correlation IDs, and dead-letter tracking
+// Parity with KrnlTS src/events/* (EventBus, ServiceEventBus, OrchestrationEventFacade).
+
+@derive(Copy, Eq, Show)
+pub enum EventError {
+    EmptyTopic
+    DuplicateSubscriber
+    SubscriberNotFound
+}
+
+@derive(Show)
+pub struct KernelEvent {
+    pub event_id: str
+    pub topic: str
+    pub source_service: str
+    pub correlation_id: str
+    pub payload: str
+}
+
+@derive(Show)
+pub struct Subscription {
+    pub subscriber_id: str
+    pub topic_pattern: str
+}
+
+@derive(Show)
+pub struct DeliveryRecord {
+    pub event_id: str
+    pub subscriber_id: str
+    pub topic: str
+}
+
+pub struct ServiceEventBus {
+    pub subscriptions: Vec<Subscription>
+    pub deliveries: Vec<DeliveryRecord>
+    pub dead_letters: Vec<KernelEvent>
+}
+
+pub fn ServiceEventBus.new() -> ServiceEventBus {
+    ServiceEventBus {
+        subscriptions: Vec.new()
+        deliveries: Vec.new()
+        dead_letters: Vec.new()
+    }
+}
+
+pub fn topic_matches(pattern: str, topic: str) -> bool {
+    if pattern == "*" || pattern == topic {
+        return true
+    }
+    if pattern.ends_with(".*") {
+        let prefix = ""
+        let idx = 0u64
+        let limit = pattern.len() - 1u64
+        for c in pattern.chars() {
+            if idx < limit {
+                prefix.push_char(c)
+            }
+            idx += 1u64
+        }
+        return topic.starts_with(prefix)
+    }
+    false
+}
+
+pub fn ServiceEventBus.subscribe(
+    mut bus: ServiceEventBus,
+    subscriber_id: str,
+    topic_pattern: str,
+) -> () fails { EventError } {
+    if topic_pattern.trim().is_empty() {
+        fail .EmptyTopic
+    }
+    for i in 0..bus.subscriptions.len() {
+        if bus.subscriptions[i].subscriber_id == subscriber_id && bus.subscriptions[i].topic_pattern == topic_pattern {
+            fail .DuplicateSubscriber
+        }
+    }
+    bus.subscriptions.push(Subscription {
+        subscriber_id: subscriber_id.clone()
+        topic_pattern: topic_pattern.clone()
+    })
+    ()
+}
+
+pub fn ServiceEventBus.publish(mut bus: ServiceEventBus, move event: KernelEvent) -> u64 fails { EventError } {
+    if event.topic.trim().is_empty() {
+        fail .EmptyTopic
+    }
+    let delivered = 0u64
+    for i in 0..bus.subscriptions.len() {
+        if topic_matches(bus.subscriptions[i].topic_pattern, event.topic) {
+            bus.deliveries.push(DeliveryRecord {
+                event_id: event.event_id.clone()
+                subscriber_id: bus.subscriptions[i].subscriber_id.clone()
+                topic: event.topic.clone()
+            })
+            delivered += 1u64
+        }
+    }
+    if delivered == 0u64 {
+        bus.dead_letters.push(move event)
+    }
+    delivered
+}
