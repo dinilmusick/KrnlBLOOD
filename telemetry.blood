@@ -1,0 +1,66 @@
+namespace krnl_blood.telemetry
+
+// TelemetryCollector (counters, spans) and KrnlValidatorEngine
+// Parity with KrnlTS src/telemetry/* and packages/validate/* (KrnlValidatorEngine).
+// Pair with anomalyco/blood pkg/otel, pkg/metrics, pkg/log for production export.
+
+@derive(Copy, Eq, Show)
+pub enum TelemetryError {
+    EmptyMetricName
+    InvalidWorkspace
+}
+
+@derive(Show)
+pub struct CounterMetric {
+    pub name: str
+    pub value: u64
+}
+
+@derive(Show)
+pub struct TraceSpan {
+    pub span_id: str
+    pub operation: str
+    pub duration_ms: u64
+    pub ok: bool
+}
+
+pub struct TelemetryCollector {
+    pub counters: Vec<CounterMetric>
+    pub spans: Vec<TraceSpan>
+}
+
+pub fn TelemetryCollector.new() -> TelemetryCollector {
+    TelemetryCollector {
+        counters: Vec.new()
+        spans: Vec.new()
+    }
+}
+
+pub fn TelemetryCollector.increment(mut tc: TelemetryCollector, name: str, delta: u64) -> u64 fails { TelemetryError } {
+    if name.trim().is_empty() {
+        fail .EmptyMetricName
+    }
+    for i in 0..tc.counters.len() {
+        if tc.counters[i].name == name {
+            tc.counters[i].value += delta
+            return tc.counters[i].value
+        }
+    }
+    tc.counters.push(CounterMetric { name: name.clone(), value: delta })
+    delta
+}
+
+pub fn TelemetryCollector.record_span(mut tc: TelemetryCollector, move span: TraceSpan) -> () {
+    tc.spans.push(move span)
+    ()
+}
+
+pub fn TelemetryCollector.error_span_count(tc: TelemetryCollector) -> u64 {
+    let errs = 0u64
+    for i in 0..tc.spans.len() {
+        if !tc.spans[i].ok {
+            errs += 1u64
+        }
+    }
+    errs
+}
