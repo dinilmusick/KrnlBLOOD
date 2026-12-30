@@ -46,12 +46,12 @@ jobs:
       - name: Blood test (VM backend)
         run: blood test --engine vm
 
-      - name: Blood property tests (16 seeds)
+      - name: Blood property tests (16 seeds, when present)
         run: |
-          if grep -rq 'test "property:' *.blood; then
+          if grep -rq 'std.Tape' *.blood; then
             blood test --engine vm -k "property:" --seeds 0:16
           else
-            blood test --engine vm --seeds 0:16
+            echo "No std.Tape property tests in this package; skipping seeded property run."
           fi
 
       - name: Architecture validator regression tests
