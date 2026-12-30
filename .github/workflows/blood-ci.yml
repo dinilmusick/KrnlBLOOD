@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   blood-verify:
-    name: Blood Check, Lint, Native, VM & Architecture
+    name: Blood Check, Lint, Native, VM, Architecture & Boundary
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -49,13 +49,17 @@ jobs:
       - name: Blood property tests (16 seeds)
         run: blood test --engine vm -k "property:" --seeds 0:16
 
-      - name: Blood architecture constraints
-        run: python3 scripts/check_blood_architecture.py
+      - name: Architecture validator regression tests
+        run: python3 -m unittest scripts/test_check_blood_architecture.py -v
 
-      - name: Effect audit
-        run: |
-          if grep -rn "needs {" --include="*.blood" .; then
-            echo "Found unexpected needs {} declarations"
-            exit 1
-          fi
-          echo "Effect audit passed: 0 needs {} declarations"
+      - name: Architecture constraints, boundary, effect & package integrity audit
+        run: python3 scripts/check_blood_architecture.py --report .blood-architecture-report.json
+
+      - name: Upload architecture report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-architecture-report
+          path: .blood-architecture-report.json
+          include-hidden-files: true
+          if-no-files-found: error
