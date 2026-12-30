@@ -1,0 +1,38 @@
+namespace krnl_blood.bridge_contract
+
+// Typed metadata passed between Mycelium Omega and a Krnl transport adapter.
+// This is a transport boundary contract, not a network implementation.
+
+@derive(Copy, Eq, Show)
+pub enum BridgeTransportFailure {
+    UnsupportedProtocol
+    InvalidEndpoint
+    ConnectionFailed
+    ConnectionClosed
+    Timeout
+    Cancelled
+    PayloadRejected
+}
+
+@derive(Show)
+pub struct BridgeTransportRequest {
+    pub message_id: str
+    pub correlation_id: str
+    pub source_application: str
+    pub source_service: str
+    pub destination_application: str
+    pub destination_service: str
+    pub protocol: krnl_blood.connectivity.ProtocolKind
+    pub endpoint: str
+    pub payload: str
+}
+
+@derive(Show)
+pub struct BridgeTransportResponse {
+    pub message_id: str
+    pub correlation_id: str
+    pub succeeded: bool
+    pub payload: str
+    pub failure: Option<BridgeTransportFailure>
+    pub failure_detail: str
+}
