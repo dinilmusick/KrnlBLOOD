@@ -1,0 +1,46 @@
+namespace krnl_blood.bridge_transport_tests
+
+test "connectivity resolves mcp and local ipc alongside http ws udp p2p mem" {
+    assert krnl_blood.connectivity.resolve_protocol("https://app.example/rpc")? == .Http
+    assert krnl_blood.connectivity.resolve_protocol("wss://app.example/ws")? == .WebSocket
+    assert krnl_blood.connectivity.resolve_protocol("mcps://app.example/mcp")? == .Mcp
+    assert krnl_blood.connectivity.resolve_protocol("ipc:///var/run/skipo.sock")? == .LocalIpc
+    assert krnl_blood.connectivity.is_secure_endpoint("mcps://app.example/mcp")
+    assert !krnl_blood.connectivity.is_secure_endpoint("http://insecure.local/rpc")
+}
+
+test "protocol capability negotiation selects highest priority shared protocol" {
+    let local = [
+        krnl_blood.bridge_contract.ProtocolCapability { protocol: .Http, supports_streaming: false, requires_tls: true, priority: 20u64 },
+        krnl_blood.bridge_contract.ProtocolCapability { protocol: .Mcp, supports_streaming: true, requires_tls: true, priority: 10u64 },
+        krnl_blood.bridge_contract.ProtocolCapability { protocol: .WebSocket, supports_streaming: true, requires_tls: true, priority: 15u64 },
+    ]
+    let remote = [
+        krnl_blood.bridge_contract.ProtocolCapability { protocol: .Http, supports_streaming: false, requires_tls: true, priority: 5u64 },
+        krnl_blood.bridge_contract.ProtocolCapability { protocol: .WebSocket, supports_streaming: true, requires_tls: true, priority: 10u64 },
+    ]
+    let chosen = krnl_blood.bridge_transport.negotiate_protocol(local, remote, true)?
+    assert chosen.protocol == .WebSocket
+}
+
+test "bridge circuit breaker opens on threshold and recovers on success" {
+    let circuit = krnl_blood.bridge_transport.BridgeCircuit.new("appX", 2u64)
+    assert krnl_blood.bridge_transport.BridgeCircuit.allow_request(circuit)
+    krnl_blood.bridge_transport.BridgeCircuit.record_failure(mut circuit)
+    assert krnl_blood.bridge_transport.BridgeCircuit.allow_request(circuit)
+    krnl_blood.bridge_transport.BridgeCircuit.record_failure(mut circuit)
+    assert !krnl_blood.bridge_transport.BridgeCircuit.allow_request(circuit)
+    krnl_blood.bridge_transport.BridgeCircuit.half_open(mut circuit)
+    assert krnl_blood.bridge_transport.BridgeCircuit.allow_request(circuit)
+    krnl_blood.bridge_transport.BridgeCircuit.record_success(mut circuit)
+    assert circuit.state == .Closed
+}
+
+test "retry policy never retries non-idempotent requests and preserves error origins" {
+    assert krnl_blood.bridge_contract.is_retryable_failure(.Timeout, true)
+    assert !krnl_blood.bridge_contract.is_retryable_failure(.Timeout, false)
+    assert !krnl_blood.bridge_contract.is_retryable_failure(.RemoteServiceError, true)
+    assert krnl_blood.bridge_contract.failure_origin(.Timeout) == .Transport
+    assert krnl_blood.bridge_contract.failure_origin(.RemoteApplicationUnavailable) == .RemoteApplication
+    assert krnl_blood.bridge_contract.failure_origin(.RemoteServiceError) == .RemoteService
+}
