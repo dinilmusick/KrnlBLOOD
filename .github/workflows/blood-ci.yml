@@ -47,7 +47,12 @@ jobs:
         run: blood test --engine vm
 
       - name: Blood property tests (16 seeds)
-        run: blood test --engine vm -k "property:" --seeds 0:16
+        run: |
+          if grep -rq 'test "property:' *.blood; then
+            blood test --engine vm -k "property:" --seeds 0:16
+          else
+            blood test --engine vm --seeds 0:16
+          fi
 
       - name: Architecture validator regression tests
         run: python3 -m unittest scripts/test_check_blood_architecture.py -v
