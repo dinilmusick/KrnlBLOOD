@@ -1,0 +1,32 @@
+# Kernel Architecture Constraints Inventory (KrnlTS -> KrnlBLOOD)
+
+Authoritative inventory of architectural constraints extracted from `dinilmusick/KrnlTS` (`packages/eslint-plugin/src/rules/*`, `packages/validate/src/rules/*`, `architecture-boundary.json`, `scripts/architecture-boundary.mjs`, `skills/architecture/*`, `.github/workflows/*`) and mapped to native Blood equivalents in `dinilmusick/KrnlBLOOD` and downstream Blood libraries (`GutBLOOD`, `FrnlBLOOD`, `KloksBLOOD`, `FloksBLOOD`, `SkipoBLOOD`).
+
+## 1. Authoritative Constraint Transfer Matrix
+
+| # | Original Rule | Original Implementation in KrnlTS | Applies to Blood? | Equivalent Blood Enforcement Mechanism | Automatic? | Currently Passing (`KrnlBLOOD`)? |
+|---|---|---|---|---|---|---|
+| 1 | **Hard maximum file length (200 lines)** | `eslint-plugin/file-line-limit.ts` & `validate/fileLimits.ts` (`krnl/file-line-limit`, error > 200) | Yes | `scripts/check_blood_architecture.py` (`krnl/file-line-limit`, error > 200 lines for all `.blood` files incl. tests; excludes `package.blood`) | Yes (CI build failure) | Passing (12/12 files <= 200L) |
+| 2 | **Early refactor warning threshold (180 lines)** | `skills/architecture/code-limits/SKILL.md` | Yes | `scripts/check_blood_architecture.py` (`krnl/file-line-limit`, warning >= 180 lines) | Yes (CI warning) | Passing (0 warnings) |
+| 3 | **One primary component / module namespace per file** | `eslint-plugin/one-component-per-file.ts` & `validate/componentRules.ts` | Yes | `scripts/check_blood_architecture.py` (`krnl/one-namespace-per-file`: exactly 1 `namespace <pkg>.<mod>` per `.blood` file, matching `package.blood`) | Yes (CI build failure) | Passing |
+| 4 | **Main / orchestrator function complexity & delegation** | `validate/fileLimits.ts` (`krnl/main-delegation`, 20 substantive lines in `logic.ts`) | Yes (adapted) | `scripts/check_blood_architecture.py` (`krnl/main-function-delegation`: warn > 30, fail > 60 substantive lines) + `blood map --json` (`krnl/cyclomatic-complexity`: fail > 20) | Yes (CI build failure) | Passing (max CC = 12) |
+| 5 | **Helper function length & delegation** | `validate/fileLimits.ts` (`krnl/helper-line-limit`, 30 lines in `helper_functions/*.ts`) | Yes (adapted) | `scripts/check_blood_architecture.py` (`krnl/helper-function-length`: warn > 30, fail > 50 substantive lines in helper modules) | Yes (CI build failure) | Passing |
+| 6 | **Top-level file purity** | `eslint-plugin/top-level-purity.ts` & `validate/topLevelPurityRules.ts` | Yes (adapted) | `scripts/check_blood_architecture.py` (`krnl/top-level-purity`: `main.blood`, `app.blood`, `server.blood`, `index.blood` forbid `needs { ... }` and domain struct definitions) | Yes (CI build failure) | Passing |
+| 7 | **Helper & layer purity (no hidden I/O or state)** | `eslint-plugin/helper-purity.ts` & `skills/architecture/function-layers/SKILL.md` | Yes (native Blood effects) | Blood compiler `needs { ... }` effect typing + `scripts/check_blood_architecture.py` (`krnl/effect-audit` forbids `needs { ... }` outside `allowedEffectModules`) | Yes (CI build failure) | Passing (0 `needs {}`) |
+| 8 | **Event-driven architecture (no polling / `onTick`)** | `eslint-plugin/no-polling.ts` & `validate/orchestrationRules.ts` | Yes | `scripts/check_blood_architecture.py` (`krnl/no-polling` rejects `on_tick`, `onTick`, `set_interval`, `setInterval` in non-test source files) | Yes (CI build failure) | Passing |
+| 9 | **Ecosystem dependency direction & layer boundaries** | `architecture-boundary.json` & `scripts/architecture-boundary.mjs` | Yes | `architecture-boundary.json` + `scripts/check_blood_architecture.py` (`krnl/architecture-boundary`: forbids layer inversions and unauthorized cross-package qualified paths) | Yes (CI build failure) | Passing (Level 1) |
+| 10 | **Cross-service isolation & orchestration boundaries** | `validate/serviceBoundaryRules.ts` & `validate/orchestrationRules.ts` | Yes | `architecture-boundary.json` + Mycelium Alpha/Omega service boundary (services communicate via Alpha Fibers / Omega bridges, never internal module imports) | Yes (CI + Mycelium contract) | Passing |
+| 11 | **Deduplication (struct overlap >= 0.65)** | `skills/architecture/deduplication/SKILL.md` (`S_struct(A, B) >= 0.65`) | Yes | `scripts/check_blood_architecture.py` (`krnl/duplicate-struct`: Jaccard field-name overlap >= 0.65 on structs with >= 4 fields across files) | Yes (CI warning) | Passing (0 warnings) |
+| 12 | **Package integrity & zero cyclic dependencies** | `.github/workflows/package-integrity.yml` & `verify-package-integrity.mjs` | Yes | `scripts/check_blood_architecture.py` (`krnl/package-integrity`: validates `package.blood` manifest + `blood map --json` `cycles == []`) | Yes (CI build failure) | Passing (0 cycles) |
+| 13 | **Type safety, ownership & dead-code linting** | TypeScript `typecheck` + ESLint | Yes (stronger in Blood) | `blood check` (types, refinement `where`, ownership, linear resources) + `blood lint` (soundness, style, dead test-only code) | Yes (CI build failure) | Passing (0 errors, 0 lint findings) |
+| 14 | **Native, VM & property-based test verification** | `.github/workflows/ci.yml` (Vitest unit, linkage, portable closure tests) | Yes | `blood test` (Native Clang), `blood test --engine vm`, `blood test --engine vm -k "property:" --seeds 0:16` | Yes (CI build failure) | Passing (8/8 VM tests) |
+| 15 | **NodeNext `.js` import suffix** | `eslint-plugin/import-suffix.ts` | No (TS/NodeNext-specific; Blood uses qualified paths) | Not applicable in Blood v0.0.26 | N/A | N/A |
+| 16 | **`{ state, facade }` context destructuring** | `eslint-plugin/context-destructuring.ts` | No (JS destructuring trap; Blood uses typed struct params) | Enforced natively by Blood static typechecker (`blood check`) | Yes (compiler) | Passing |
+| 17 | **Per-folder `manifest.json` -> `package.json` sync** | `validate/workspaceRules.ts` | No (npm/Bun workspace-specific; Blood uses `package.blood`) | Replaced by `package.blood` integrity check (`krnl/package-integrity`) | Yes (CI build failure) | Passing |
+
+## 2. Ecosystem Dependency DAG (`architecture-boundary.json`)
+
+- Level 0: `gut_blood` (allowed: `[]`)
+- Level 1: `krnl_blood` (allowed: `["gut_blood"]`), `frnl_blood` (allowed: `["gut_blood"]`)
+- Level 2: `kloks_blood` (allowed: `["gut_blood", "krnl_blood"]`), `floks_blood` (allowed: `["gut_blood", "frnl_blood"]`)
+- Level 3: `skipo_blood` (allowed: `["gut_blood", "krnl_blood", "frnl_blood", "kloks_blood", "floks_blood"]`)
