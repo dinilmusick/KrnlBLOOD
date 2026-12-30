@@ -2,7 +2,7 @@ namespace krnl_blood.connectivity
 
 // ProtocolResolver, ProtocolAdapter descriptors, and MemoryTransport
 // Parity with KrnlTS src/connectivity/*, src/protocols/*, src/transports/*.
-// For network I/O transports in production Blood apps, pair with anomalyco/blood pkg/http, pkg/quic, pkg/jsonrpc.
+// Extensible across HTTP(S), WebSocket, MCP, UDP, P2P, Local IPC, and in-memory transports.
 
 @derive(Copy, Eq, Show)
 pub enum TransportError {
@@ -15,8 +15,10 @@ pub enum TransportError {
 pub enum ProtocolKind {
     Http
     WebSocket
+    Mcp
     Udp
     P2p
+    LocalIpc
     Memory
 }
 
@@ -36,16 +38,27 @@ pub fn resolve_protocol(endpoint: str) -> ProtocolKind fails { TransportError } 
     if e.starts_with("ws://") || e.starts_with("wss://") {
         return .WebSocket
     }
+    if e.starts_with("mcp://") || e.starts_with("mcps://") {
+        return .Mcp
+    }
     if e.starts_with("udp://") {
         return .Udp
     }
     if e.starts_with("p2p://") {
         return .P2p
     }
+    if e.starts_with("ipc://") || e.starts_with("unix://") {
+        return .LocalIpc
+    }
     if e.starts_with("mem://") {
         return .Memory
     }
     fail .UnsupportedProtocol
+}
+
+pub fn is_secure_endpoint(endpoint: str) -> bool {
+    let e = endpoint.trim()
+    e.starts_with("https://") || e.starts_with("wss://") || e.starts_with("mcps://") || e.starts_with("ipc://") || e.starts_with("unix://") || e.starts_with("mem://")
 }
 
 pub struct MemoryTransport {
