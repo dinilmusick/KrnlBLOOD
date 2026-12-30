@@ -1,0 +1,110 @@
+namespace krnl_blood.bridge_transport
+
+// Protocol discovery, capability negotiation, circuit-breaker state, and deterministic bridge transport.
+
+@derive(Copy, Eq, Show)
+pub enum BridgePolicyError {
+    NoCompatibleProtocol
+    InsecureEndpointRejected
+    InvalidRequest
+}
+
+@derive(Copy, Eq, Show)
+pub struct RetryBudget {
+    pub max_attempts: u64
+    pub failure_threshold: u64
+}
+
+pub struct BridgeCircuit {
+    pub target_app: str
+    pub state: krnl_blood.bridge_contract.CircuitState
+    pub consecutive_failures: u64
+    pub failure_threshold: u64
+}
+
+pub fn BridgeCircuit.new(target_app: str, failure_threshold: u64) -> BridgeCircuit {
+    let threshold = if failure_threshold == 0u64 { 3u64 } else { failure_threshold }
+    BridgeCircuit {
+        target_app: target_app.clone()
+        state: .Closed
+        consecutive_failures: 0u64
+        failure_threshold: threshold
+    }
+}
+
+pub fn BridgeCircuit.allow_request(circuit: BridgeCircuit) -> bool {
+    circuit.state != .Open
+}
+
+pub fn BridgeCircuit.record_success(mut circuit: BridgeCircuit) -> () {
+    circuit.consecutive_failures = 0u64
+    circuit.state = .Closed
+    ()
+}
+
+pub fn BridgeCircuit.record_failure(mut circuit: BridgeCircuit) -> () {
+    circuit.consecutive_failures += 1u64
+    if circuit.consecutive_failures >= circuit.failure_threshold {
+        circuit.state = .Open
+    }
+    ()
+}
+
+pub fn BridgeCircuit.half_open(mut circuit: BridgeCircuit) -> () {
+    if circuit.state == .Open {
+        circuit.state = .HalfOpen
+    }
+    ()
+}
+
+pub fn negotiate_protocol(
+    local_caps: [krnl_blood.bridge_contract.ProtocolCapability],
+    remote_caps: [krnl_blood.bridge_contract.ProtocolCapability],
+    require_streaming: bool,
+) -> krnl_blood.bridge_contract.ProtocolCapability fails { BridgePolicyError } {
+    let best: Option<u64> = .None
+    for i in 0..local_caps.len() {
+        let lc = local_caps[i]
+        if require_streaming && !lc.supports_streaming {
+            continue
+        }
+        let matched = for j in 0..remote_caps.len() {
+            let rc = remote_caps[j]
+            if rc.protocol == lc.protocol && (!require_streaming || rc.supports_streaming) {
+                break true
+            }
+        } else {
+            false
+        }
+        if !matched {
+            continue
+        }
+        best = match best {
+            .None => .Some(i)
+            .Some(prev) => if lc.priority < local_caps[prev].priority { .Some(i) } else { .Some(prev) }
+        }
+    }
+    match best {
+        .Some(idx) => local_caps[idx]
+        .None => fail .NoCompatibleProtocol
+    }
+}
+
+pub fn validate_bridge_request(
+    req: krnl_blood.bridge_contract.BridgeTransportRequest,
+    require_secure: bool,
+) -> () fails { BridgePolicyError } {
+    if req.message_id.trim().is_empty() || req.correlation_id.trim().is_empty() {
+        fail .InvalidRequest
+    }
+    if req.source_application.trim().is_empty() || req.destination_application.trim().is_empty() {
+        fail .InvalidRequest
+    }
+    if req.destination_service.trim().is_empty() || req.endpoint.trim().is_empty() {
+        fail .InvalidRequest
+    }
+    if require_secure && !krnl_blood.connectivity.is_secure_endpoint(req.endpoint) {
+        fail .InsecureEndpointRejected
+    }
+    ()
+}

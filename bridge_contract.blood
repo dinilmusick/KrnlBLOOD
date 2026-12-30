@@ -1,0 +1,85 @@
+namespace krnl_blood.bridge_contract
+
+// Typed transport boundary contracts consumed by Mycelium Omega.
+// Distinguishes transport failures from remote application and remote service failures.
+
+@derive(Copy, Eq, Show)
+pub enum BridgeTransportFailure {
+    UnsupportedProtocol
+    InvalidEndpoint
+    ConnectionFailed
+    ConnectionClosed
+    Timeout
+    Cancelled
+    PayloadRejected
+    AuthenticationRequired
+    CircuitOpen
+    RemoteApplicationUnavailable
+    RemoteServiceError
+}
+
+@derive(Copy, Eq, Show)
+pub enum BridgeErrorOrigin {
+    Transport
+    RemoteApplication
+    RemoteService
+}
+
+@derive(Copy, Eq, Show)
+pub enum CircuitState {
+    Closed
+    Open
+    HalfOpen
+}
+
+@derive(Copy, Eq, Show)
+pub struct ProtocolCapability {
+    pub protocol: krnl_blood.connectivity.ProtocolKind
+    pub supports_streaming: bool
+    pub requires_tls: bool
+    pub priority: u64
+}
+
+@derive(Show)
+pub struct BridgeTransportRequest {
+    pub message_id: str
+    pub correlation_id: str
+    pub source_application: str
+    pub source_service: str
+    pub destination_application: str
+    pub destination_service: str
+    pub protocol: krnl_blood.connectivity.ProtocolKind
+    pub endpoint: str
+    pub payload: str
+    pub timeout_ms: u64
+    pub idempotent: bool
+}
+
+@derive(Show)
+pub struct BridgeTransportResponse {
+    pub message_id: str
+    pub correlation_id: str
+    pub succeeded: bool
+    pub payload: str
+    pub failure: Option<BridgeTransportFailure>
+    pub origin: Option<BridgeErrorOrigin>
+    pub failure_detail: str
+}
+
+pub fn failure_origin(failure: BridgeTransportFailure) -> BridgeErrorOrigin {
+    match failure {
+        .RemoteApplicationUnavailable => .RemoteApplication
+        .RemoteServiceError => .RemoteService
+        _ => .Transport
+    }
+}
+
+pub fn is_retryable_failure(failure: BridgeTransportFailure, idempotent: bool) -> bool {
+    if !idempotent {
+        return false
+    }
+    match failure {
+        .ConnectionFailed | .ConnectionClosed | .Timeout => true
+        _ => false
+    }
+}
