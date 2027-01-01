@@ -1,0 +1,192 @@
+namespace krnl_blood.auth_routing_xcompat
+
+// Kernel cross-compatibility bridge contracts for auth & routing.
+// Architecture: BE=Blood+KloksBLOOD | FE=FloksTS/React (shared Atax-remotes) | FloksBLOOD=unused.
+// Coordinates GutBLOOD >= 0.3.2 auth/routing primitives across Worker edge & SPA clients.
+
+@derive(Copy, Eq, Show)
+pub enum XcompatAuthCode {
+    Ok
+    EmptyPasskey
+    InvalidPasskey
+    MissingPasskeyConfig
+    PasskeyRateLimited
+    ExpiredSession
+    AuthProviderUnavailable
+}
+
+@derive(Copy, Eq, Show)
+pub enum XcompatSessionState {
+    Fresh
+    StaleRevalidate
+    Expired
+    Missing
+}
+
+@derive(Show)
+pub struct XcompatAuthResponse {
+    pub ok: bool
+    pub code: str
+    pub http_status: u16
+    pub user_message: str
+    pub session_state: XcompatSessionState
+    pub log_required: bool
+}
+
+@derive(Show)
+pub struct XcompatRouteDecision {
+    pub normalized_path: str
+    pub module_id: str
+    pub status_code: u16
+    pub serve_spa_index: bool
+    pub serve_static_file: bool
+    pub is_api: bool
+}
+
+pub fn build_auth_response(code: XcompatAuthCode, session_state: XcompatSessionState) -> XcompatAuthResponse {
+    match code {
+        .Ok => XcompatAuthResponse {
+            ok: true,
+            code: "AUTH_OK",
+            http_status: 200u16,
+            user_message: "",
+            session_state: session_state,
+            log_required: false,
+        },
+        .EmptyPasskey => XcompatAuthResponse {
+            ok: false,
+            code: "AUTH_EMPTY_PASSKEY",
+            http_status: 400u16,
+            user_message: "Please enter your instance passkey before signing in.",
+            session_state: .Missing,
+            log_required: true,
+        },
+        .InvalidPasskey => XcompatAuthResponse {
+            ok: false,
+            code: "AUTH_INVALID_PASSKEY",
+            http_status: 401u16,
+            user_message: "Invalid instance passkey. Double-check your key and try again.",
+            session_state: .Missing,
+            log_required: true,
+        },
+        .MissingPasskeyConfig => XcompatAuthResponse {
+            ok: false,
+            code: "AUTH_PASSKEY_NOT_CONFIGURED",
+            http_status: 503u16,
+            user_message: "Instance passkey sign-in is not configured on this server. Set the passkey secret or sign in with Google.",
+            session_state: .Missing,
+            log_required: true,
+        },
+        .PasskeyRateLimited => XcompatAuthResponse {
+            ok: false,
+            code: "AUTH_PASSKEY_RATE_LIMITED",
+            http_status: 429u16,
+            user_message: "Too many passkey attempts. Wait a moment and try again.",
+            session_state: .Missing,
+            log_required: true,
+        },
+        .ExpiredSession => XcompatAuthResponse {
+            ok: false,
+            code: "AUTH_SESSION_EXPIRED",
+            http_status: 401u16,
+            user_message: "Your session has expired. Please sign in again.",
+            session_state: .Expired,
+            log_required: true,
+        },
+        .AuthProviderUnavailable => XcompatAuthResponse {
+            ok: false,
+            code: "AUTH_PROVIDER_UNAVAILABLE",
+            http_status: 503u16,
+            user_message: "Authentication service is temporarily unavailable. Please try again.",
+            session_state: .Missing,
+            log_required: true,
+        },
+    }
+}
+
+pub fn should_block_with_spinner(state: XcompatSessionState) -> bool {
+    // Only block on initial cold load with no cached session; Fresh/StaleRevalidate render immediately.
+    state == .Missing
+}
+
+pub fn default_ataverse_modules() -> Vec<str> {
+    let mods: Vec<str> = Vec.new()
+    mods.push("techne")
+    mods.push("neura")
+    mods.push("hydra")
+    mods.push("terra")
+    mods.push("ferna")
+    mods.push("agora")
+    mods.push("settings")
+    move mods
+}
+
+pub fn is_excluded_static_path(path: str) -> bool {
+    path == "/robots.txt"
+        || path == "/favicon.ico"
+        || path == "/install.sh"
+        || path == "/install.ps1"
+        || path.starts_with("/assets/")
+        || path.starts_with("/static/")
+        || path.starts_with("/downloads/")
+        || path.ends_with(".sh")
+        || path.ends_with(".ps1")
+        || path.ends_with(".txt")
+        || path.ends_with(".ico")
+}
+
+pub fn route_decision(path: str) -> XcompatRouteDecision {
+    if path == "/" {
+        return XcompatRouteDecision {
+            normalized_path: "/",
+            module_id: "",
+            status_code: 200u16,
+            serve_spa_index: true,
+            serve_static_file: false,
+            is_api: false,
+        }
+    }
+    if path == "/api" || path.starts_with("/api/") {
+        return XcompatRouteDecision {
+            normalized_path: path.clone(),
+            module_id: "",
+            status_code: 200u16,
+            serve_spa_index: false,
+            serve_static_file: false,
+            is_api: true,
+        }
+    }
+    if is_excluded_static_path(path) {
+        return XcompatRouteDecision {
+            normalized_path: path.clone(),
+            module_id: "",
+            status_code: 200u16,
+            serve_spa_index: false,
+            serve_static_file: true,
+            is_api: false,
+        }
+    }
+    let mods = default_ataverse_modules()
+    let parts = path.split("/")
+    let head = if parts.len() > 1u64 { parts[1u64] } else { "" }
+    for i in 0..mods.len() {
+        if mods[i] == head {
+            return XcompatRouteDecision {
+                normalized_path: path.clone(),
+                module_id: head.clone(),
+                status_code: 200u16,
+                serve_spa_index: true,
+                serve_static_file: false,
+                is_api: false,
+            }
+        }
+    }
+    XcompatRouteDecision {
+        normalized_path: path.clone(),
+        module_id: "",
+        status_code: 404u16,
+        serve_spa_index: false,
+        serve_static_file: false,
+        is_api: false,
+    }
+}
