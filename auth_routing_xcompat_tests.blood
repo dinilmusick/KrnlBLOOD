@@ -1,0 +1,33 @@
+namespace krnl_blood.tests.auth_routing_xcompat
+
+
+pub fn run_xcompat_tests() -> bool {
+    let missing_cfg = krnl_blood.auth_routing_xcompat.build_auth_response(.MissingPasskeyConfig, .Missing)
+    if missing_cfg.ok || missing_cfg.http_status != 503u16 || !missing_cfg.log_required {
+        return false
+    }
+
+    let invalid_pw = krnl_blood.auth_routing_xcompat.build_auth_response(.InvalidPasskey, .Missing)
+    if invalid_pw.ok || invalid_pw.http_status != 401u16 || !invalid_pw.log_required {
+        return false
+    }
+
+    if krnl_blood.auth_routing_xcompat.should_block_with_spinner(.Fresh) { return false }
+    if krnl_blood.auth_routing_xcompat.should_block_with_spinner(.StaleRevalidate) { return false }
+    if !krnl_blood.auth_routing_xcompat.should_block_with_spinner(.Missing) { return false }
+
+    let r_mod = krnl_blood.auth_routing_xcompat.route_decision("/agora")
+    if r_mod.module_id != "agora" || !r_mod.serve_spa_index || r_mod.status_code != 200u16 {
+        return false
+    }
+
+    let r_sh = krnl_blood.auth_routing_xcompat.route_decision("/install.sh")
+    if !r_sh.serve_static_file || r_sh.serve_spa_index { return false }
+
+    let r_404 = krnl_blood.auth_routing_xcompat.route_decision("/nonexistent")
+    if r_404.status_code != 404u16 || r_404.serve_spa_index || r_404.serve_static_file {
+        return false
+    }
+
+    true
+}
