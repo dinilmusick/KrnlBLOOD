@@ -1,6 +1,5 @@
 namespace krnl_blood.tests.auth_routing_xcompat
 
-use krnl_blood.auth_routing_xcompat
 
 pub fn run_xcompat_tests() -> bool {
     let missing_cfg = krnl_blood.auth_routing_xcompat.build_auth_response(.MissingPasskeyConfig, .Missing)
